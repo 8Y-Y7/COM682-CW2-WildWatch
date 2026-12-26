@@ -1,0 +1,54 @@
+{
+  "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "$connections": {
+      "defaultValue": {},
+      "type": "Object"
+    }
+  },
+  "triggers": {
+    "Request": {
+      "type": "Request",
+      "kind": "Http",
+      "inputs": {
+        "schema": {}
+      }
+    }
+  },
+  "actions": {
+    "Get_document": {
+      "type": "ApiConnection",
+      "inputs": {
+        "host": {
+          "connection": {
+            "name": "@parameters('$connections')['documentdb']['connectionId']"
+          }
+        },
+        "method": "get",
+        "path": "/dbs/wildwatch/colls/observations/docs/@{encodeURIComponent(triggerOutputs()?['queries']?['id'])}",
+        "headers": {
+          "x-ms-documentdb-raw-partitionkey": "@{concat('\"', triggerOutputs()?['queries']?['speciesTag'], '\"')}"
+        }
+      },
+      "runAfter": {}
+    },
+    "Response": {
+      "type": "Response",
+      "kind": "Http",
+      "inputs": {
+        "statusCode": 200,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "body": "@body('Get_document')"
+      },
+      "runAfter": {
+        "Get_document": [
+          "Succeeded"
+        ]
+      }
+    }
+  },
+  "outputs": {}
+}

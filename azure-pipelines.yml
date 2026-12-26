@@ -1,0 +1,100 @@
+trigger:
+  - main
+
+pr: none
+
+variables:
+  nodeVersion: '22'
+  resourceGroup: 'wildwatch-cw2-rg'
+  storageAccount: 'wildwatchb01089343'
+  functionApp: 'wildwatch-fn-b01089343'
+
+stages:
+  - stage: Build
+    displayName: Build front end and package Functions
+    jobs:
+      - job: Build
+        displayName: Build and package
+        pool:
+          vmImage: ubuntu-latest
+        steps:
+          - checkout: self
+
+          - task: NodeTool@0
+            displayName: Use Node.js $(nodeVersion)
+            inputs:
+              versionSpec: $(nodeVersion)
+
+          - script: |
+              cd frontend
+              npm ci
+              npm run build
+            displayName: Build the Vite front end
+
+          - script: |
+              cd functions
+              zip -r ../functions.zip . -x '**/__pycache__/*' '*.pyc'
+            displayName: Package the Python Functions
+
+          - task: PublishPipelineArtifact@1
+            displayName: Publish the front-end artifact
+            inputs:
+              targetPath: frontend/dist
+              artifact: frontend-dist
+
+          - task: PublishPipelineArtifact@1
+            displayName: Publish the Functions artifact
+            inputs:
+              targetPath: functions.zip
+              artifact: functions-package
+
+  - stage: Deploy
+    displayName: Deploy to Azure
+    dependsOn: Build
+    condition: succeeded()
+    jobs:
+      - job: Deploy
+        displayName: Deploy the static site and Function App
+        pool:
+          vmImage: ubuntu-latest
+        steps:
+          - task: DownloadPipelineArtifact@2
+            displayName: Download the front-end artifact
+            inputs:
+              artifactName: frontend-dist
+              targetPath: frontend/dist
+
+          - task: DownloadPipelineArtifact@2
+            displayName: Download the Functions artifact
+            inputs:
+              artifactName: functions-package
+              targetPath: .
+
+          - task: AzureCLI@2
+            displayName: Upload the front end to the storage static website
+            inputs:
+              azureSubscription: 'wildwatch-azure'
+              scriptType: bash
+              scriptLocation: inlineScript
+              inlineScript: |
+                az storage blob upload-batch \
+                  --account-name "$(storageAccount)" \
+                  --account-key "$STORAGE_KEY" \
+                  --destination '$web' \
+                  --source frontend/dist \
+                  --overwrite
+            env:
+              STORAGE_KEY: $(storageKey)
+
+          - task: AzureCLI@2
+            displayName: Deploy the Python Functions
+            inputs:
+              azureSubscription: 'wildwatch-azure'
+              scriptType: bash
+              scriptLocation: inlineScript
+              inlineScript: |
+                az functionapp deployment source config-zip \
+                  --resource-group "$(resourceGroup)" \
+                  --name "$(functionApp)" \
+                  --src "$(Pipeline.Workspace)/functions.zip" \
+                  --build-remote

@@ -1,0 +1,146 @@
+{
+  "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "$connections": {
+      "defaultValue": {},
+      "type": "Object"
+    },
+    "storageBaseUrl": {
+      "defaultValue": "https://placeholder.blob.core.windows.net",
+      "type": "String"
+    },
+    "functionBaseUrl": {
+      "defaultValue": "https://placeholder.azurewebsites.net/api",
+      "type": "String"
+    }
+  },
+  "triggers": {
+    "Request": {
+      "type": "Request",
+      "kind": "Http",
+      "inputs": {
+        "schema": {}
+      }
+    }
+  },
+  "actions": {
+    "Create_blob": {
+      "type": "ApiConnection",
+      "inputs": {
+        "host": {
+          "connection": {
+            "name": "@parameters('$connections')['azureblob']['connectionId']"
+          }
+        },
+        "method": "post",
+        "path": "/datasets/default/files",
+        "queries": {
+          "folderPath": "/observation-media",
+          "name": "@{triggerBody()?['blobName']}",
+          "queryParametersSingleEncoded": true
+        },
+        "headers": {
+          "Content-Type": "@{triggerBody()?['mediaType']}"
+        },
+        "body": "@base64ToBinary(triggerBody()?['fileContentBase64'])"
+      },
+      "runAfter": {}
+    },
+    "Compose_document": {
+      "type": "Compose",
+      "inputs": {
+        "id": "@{triggerBody()?['observationId']}",
+        "observationId": "@{triggerBody()?['observationId']}",
+        "userId": "@{triggerBody()?['userId']}",
+        "observationTitle": "@{triggerBody()?['observationTitle']}",
+        "speciesTag": "@{triggerBody()?['speciesTag']}",
+        "gpsLocation": "@{triggerBody()?['gpsLocation']}",
+        "locationName": "@{triggerBody()?['locationName']}",
+        "observationNotes": "@{triggerBody()?['observationNotes']}",
+        "observationTimestamp": "@{triggerBody()?['observationTimestamp']}",
+        "mediaAssets": [
+          {
+            "mediaId": "@{triggerBody()?['mediaId']}",
+            "mediaType": "@{triggerBody()?['mediaType']}",
+            "fileName": "@{triggerBody()?['fileName']}",
+            "blobName": "@{triggerBody()?['blobName']}",
+            "blobId": "@{coalesce(body('Create_blob')?['Id'], concat('/observation-media/', triggerBody()?['blobName']))}",
+            "blobFileLocator": "@{concat(parameters('storageBaseUrl'), '/observation-media/', triggerBody()?['blobName'])}",
+            "fileSizeBytes": "@{triggerBody()?['fileSizeBytes']}"
+          }
+        ],
+        "thumbnailUrl": "@{concat(parameters('storageBaseUrl'), '/thumbnails/', triggerBody()?['observationId'], '.jpg')}",
+        "isPublished": true,
+        "createdAt": "@{utcNow()}",
+        "updatedAt": "@{utcNow()}"
+      },
+      "runAfter": {
+        "Create_blob": [
+          "Succeeded"
+        ]
+      }
+    },
+    "Create_document": {
+      "type": "ApiConnection",
+      "inputs": {
+        "host": {
+          "connection": {
+            "name": "@parameters('$connections')['documentdb']['connectionId']"
+          }
+        },
+        "method": "post",
+        "path": "/dbs/wildwatch/colls/observations/docs",
+        "headers": {
+          "x-ms-documentdb-raw-partitionkey": "@{concat('\"', triggerBody()?['speciesTag'], '\"')}"
+        },
+        "body": "@outputs('Compose_document')"
+      },
+      "runAfter": {
+        "Compose_document": [
+          "Succeeded"
+        ]
+      }
+    },
+    "Call_thumbnail_function": {
+      "type": "Http",
+      "inputs": {
+        "method": "POST",
+        "uri": "@{concat(parameters('functionBaseUrl'), '/thumbnail')}",
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "body": {
+          "observationId": "@{triggerBody()?['observationId']}",
+          "speciesTag": "@{triggerBody()?['speciesTag']}",
+          "blobName": "@{triggerBody()?['blobName']}",
+          "mediaType": "@{triggerBody()?['mediaType']}"
+        }
+      },
+      "runAfter": {
+        "Create_document": [
+          "Succeeded"
+        ]
+      }
+    },
+    "Response": {
+      "type": "Response",
+      "kind": "Http",
+      "inputs": {
+        "statusCode": 201,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "body": "@outputs('Compose_document')"
+      },
+      "runAfter": {
+        "Call_thumbnail_function": [
+          "Succeeded",
+          "Failed",
+          "TimedOut"
+        ]
+      }
+    }
+  },
+  "outputs": {}
+}

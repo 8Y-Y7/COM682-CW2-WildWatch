@@ -1,0 +1,141 @@
+{
+  "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "$connections": {
+      "defaultValue": {},
+      "type": "Object"
+    }
+  },
+  "triggers": {
+    "Request": {
+      "type": "Request",
+      "kind": "Http",
+      "inputs": {
+        "schema": {}
+      }
+    }
+  },
+  "actions": {
+    "Get_document": {
+      "type": "ApiConnection",
+      "inputs": {
+        "host": {
+          "connection": {
+            "name": "@parameters('$connections')['documentdb']['connectionId']"
+          }
+        },
+        "method": "get",
+        "path": "/dbs/wildwatch/colls/observations/docs/@{encodeURIComponent(triggerOutputs()?['queries']?['id'])}",
+        "headers": {
+          "x-ms-documentdb-raw-partitionkey": "@{concat('\"', triggerOutputs()?['queries']?['speciesTag'], '\"')}"
+        }
+      },
+      "runAfter": {}
+    },
+    "Compose_media_blob_id": {
+      "type": "Compose",
+      "inputs": "@{coalesce(body('Get_document')?['mediaAssets']?[0]?['blobId'], concat('/observation-media/', body('Get_document')?['mediaAssets']?[0]?['blobName']))}",
+      "runAfter": {
+        "Get_document": [
+          "Succeeded"
+        ]
+      }
+    },
+    "Compose_thumbnail_blob_id": {
+      "type": "Compose",
+      "inputs": "@{concat('/thumbnails/', body('Get_document')?['id'], '.jpg')}",
+      "runAfter": {
+        "Get_document": [
+          "Succeeded"
+        ]
+      }
+    },
+    "Delete_media_blob": {
+      "type": "ApiConnection",
+      "inputs": {
+        "host": {
+          "connection": {
+            "name": "@parameters('$connections')['azureblob']['connectionId']"
+          }
+        },
+        "method": "delete",
+        "path": "/datasets/default/files/@{encodeURIComponent(encodeURIComponent(outputs('Compose_media_blob_id')))}"
+      },
+      "runAfter": {
+        "Compose_media_blob_id": [
+          "Succeeded"
+        ]
+      }
+    },
+    "Delete_thumbnail_blob": {
+      "type": "ApiConnection",
+      "inputs": {
+        "host": {
+          "connection": {
+            "name": "@parameters('$connections')['azureblob']['connectionId']"
+          }
+        },
+        "method": "delete",
+        "path": "/datasets/default/files/@{encodeURIComponent(encodeURIComponent(outputs('Compose_thumbnail_blob_id')))}"
+      },
+      "runAfter": {
+        "Compose_thumbnail_blob_id": [
+          "Succeeded"
+        ]
+      }
+    },
+    "Delete_document": {
+      "type": "ApiConnection",
+      "inputs": {
+        "host": {
+          "connection": {
+            "name": "@parameters('$connections')['documentdb']['connectionId']"
+          }
+        },
+        "method": "delete",
+        "path": "/dbs/wildwatch/colls/observations/docs/@{encodeURIComponent(triggerOutputs()?['queries']?['id'])}",
+        "headers": {
+          "x-ms-documentdb-raw-partitionkey": "@{concat('\"', triggerOutputs()?['queries']?['speciesTag'], '\"')}"
+        }
+      },
+      "runAfter": {
+        "Delete_media_blob": [
+          "Succeeded",
+          "Failed",
+          "Skipped",
+          "TimedOut"
+        ],
+        "Delete_thumbnail_blob": [
+          "Succeeded",
+          "Failed",
+          "Skipped",
+          "TimedOut"
+        ]
+      }
+    },
+    "Response": {
+      "type": "Response",
+      "kind": "Http",
+      "inputs": {
+        "statusCode": 200,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "body": {
+          "deleted": true,
+          "id": "@{triggerOutputs()?['queries']?['id']}"
+        }
+      },
+      "runAfter": {
+        "Delete_document": [
+          "Succeeded",
+          "Failed",
+          "Skipped",
+          "TimedOut"
+        ]
+      }
+    }
+  },
+  "outputs": {}
+}

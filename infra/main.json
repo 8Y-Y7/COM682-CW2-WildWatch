@@ -1,0 +1,1006 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "metadata": {
+    "_generator": {
+      "name": "bicep",
+      "version": "0.50.24.23643",
+      "templateHash": "302276308645190288"
+    }
+  },
+  "parameters": {
+    "location": {
+      "type": "string",
+      "defaultValue": "francecentral",
+      "metadata": {
+        "description": "Azure region for all resources. France Central is permitted by the Azure for Students region policy."
+      }
+    },
+    "functionLocation": {
+      "type": "string",
+      "defaultValue": "[parameters('location')]",
+      "metadata": {
+        "description": "Azure region for the Function App. Defaults to the main region; override if the subscription has no App Service quota there."
+      }
+    },
+    "suffix": {
+      "type": "string",
+      "defaultValue": "b01089343",
+      "metadata": {
+        "description": "Suffix used to make resource names unique (student number)."
+      }
+    }
+  },
+  "variables": {
+    "$fxv#0": {
+      "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+      "contentVersion": "1.0.0.0",
+      "parameters": {
+        "$connections": {
+          "defaultValue": {},
+          "type": "Object"
+        },
+        "storageBaseUrl": {
+          "defaultValue": "https://placeholder.blob.core.windows.net",
+          "type": "String"
+        },
+        "functionBaseUrl": {
+          "defaultValue": "https://placeholder.azurewebsites.net/api",
+          "type": "String"
+        }
+      },
+      "triggers": {
+        "Request": {
+          "type": "Request",
+          "kind": "Http",
+          "inputs": {
+            "schema": {}
+          }
+        }
+      },
+      "actions": {
+        "Create_blob": {
+          "type": "ApiConnection",
+          "inputs": {
+            "host": {
+              "connection": {
+                "name": "@parameters('$connections')['azureblob']['connectionId']"
+              }
+            },
+            "method": "post",
+            "path": "/datasets/default/files",
+            "queries": {
+              "folderPath": "/observation-media",
+              "name": "@{triggerBody()?['blobName']}",
+              "queryParametersSingleEncoded": true
+            },
+            "headers": {
+              "Content-Type": "@{triggerBody()?['mediaType']}"
+            },
+            "body": "@base64ToBinary(triggerBody()?['fileContentBase64'])"
+          },
+          "runAfter": {}
+        },
+        "Compose_document": {
+          "type": "Compose",
+          "inputs": {
+            "id": "@{triggerBody()?['observationId']}",
+            "observationId": "@{triggerBody()?['observationId']}",
+            "userId": "@{triggerBody()?['userId']}",
+            "observationTitle": "@{triggerBody()?['observationTitle']}",
+            "speciesTag": "@{triggerBody()?['speciesTag']}",
+            "gpsLocation": "@{triggerBody()?['gpsLocation']}",
+            "locationName": "@{triggerBody()?['locationName']}",
+            "observationNotes": "@{triggerBody()?['observationNotes']}",
+            "observationTimestamp": "@{triggerBody()?['observationTimestamp']}",
+            "mediaAssets": [
+              {
+                "mediaId": "@{triggerBody()?['mediaId']}",
+                "mediaType": "@{triggerBody()?['mediaType']}",
+                "fileName": "@{triggerBody()?['fileName']}",
+                "blobName": "@{triggerBody()?['blobName']}",
+                "blobId": "@{coalesce(body('Create_blob')?['Id'], concat('/observation-media/', triggerBody()?['blobName']))}",
+                "blobFileLocator": "@{concat(parameters('storageBaseUrl'), '/observation-media/', triggerBody()?['blobName'])}",
+                "fileSizeBytes": "@{triggerBody()?['fileSizeBytes']}"
+              }
+            ],
+            "thumbnailUrl": "@{concat(parameters('storageBaseUrl'), '/thumbnails/', triggerBody()?['observationId'], '.jpg')}",
+            "isPublished": true,
+            "createdAt": "@{utcNow()}",
+            "updatedAt": "@{utcNow()}"
+          },
+          "runAfter": {
+            "Create_blob": [
+              "Succeeded"
+            ]
+          }
+        },
+        "Create_document": {
+          "type": "ApiConnection",
+          "inputs": {
+            "host": {
+              "connection": {
+                "name": "@parameters('$connections')['documentdb']['connectionId']"
+              }
+            },
+            "method": "post",
+            "path": "/dbs/wildwatch/colls/observations/docs",
+            "body": "@outputs('Compose_document')"
+          },
+          "runAfter": {
+            "Compose_document": [
+              "Succeeded"
+            ]
+          }
+        },
+        "Call_thumbnail_function": {
+          "type": "Http",
+          "inputs": {
+            "method": "POST",
+            "uri": "@{concat(parameters('functionBaseUrl'), '/thumbnail')}",
+            "headers": {
+              "Content-Type": "application/json"
+            },
+            "body": {
+              "observationId": "@{triggerBody()?['observationId']}",
+              "speciesTag": "@{triggerBody()?['speciesTag']}",
+              "blobName": "@{triggerBody()?['blobName']}",
+              "mediaType": "@{triggerBody()?['mediaType']}"
+            }
+          },
+          "runAfter": {
+            "Create_document": [
+              "Succeeded"
+            ]
+          }
+        },
+        "Response": {
+          "type": "Response",
+          "kind": "Http",
+          "inputs": {
+            "statusCode": 201,
+            "headers": {
+              "Content-Type": "application/json"
+            },
+            "body": "@outputs('Compose_document')"
+          },
+          "runAfter": {
+            "Call_thumbnail_function": [
+              "Succeeded",
+              "Failed",
+              "Skipped",
+              "TimedOut"
+            ]
+          }
+        }
+      },
+      "outputs": {}
+    },
+    "$fxv#1": {
+      "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+      "contentVersion": "1.0.0.0",
+      "parameters": {
+        "$connections": {
+          "defaultValue": {},
+          "type": "Object"
+        }
+      },
+      "triggers": {
+        "Request": {
+          "type": "Request",
+          "kind": "Http",
+          "inputs": {
+            "schema": {}
+          }
+        }
+      },
+      "actions": {
+        "Get_all_documents": {
+          "type": "ApiConnection",
+          "inputs": {
+            "host": {
+              "connection": {
+                "name": "@parameters('$connections')['documentdb']['connectionId']"
+              }
+            },
+            "method": "get",
+            "path": "/dbs/wildwatch/colls/observations/docs"
+          },
+          "runAfter": {}
+        },
+        "Response": {
+          "type": "Response",
+          "kind": "Http",
+          "inputs": {
+            "statusCode": 200,
+            "headers": {
+              "Content-Type": "application/json"
+            },
+            "body": "@body('Get_all_documents')?['Documents']"
+          },
+          "runAfter": {
+            "Get_all_documents": [
+              "Succeeded"
+            ]
+          }
+        }
+      },
+      "outputs": {}
+    },
+    "$fxv#2": {
+      "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+      "contentVersion": "1.0.0.0",
+      "parameters": {
+        "$connections": {
+          "defaultValue": {},
+          "type": "Object"
+        }
+      },
+      "triggers": {
+        "Request": {
+          "type": "Request",
+          "kind": "Http",
+          "inputs": {
+            "schema": {}
+          }
+        }
+      },
+      "actions": {
+        "Get_document": {
+          "type": "ApiConnection",
+          "inputs": {
+            "host": {
+              "connection": {
+                "name": "@parameters('$connections')['documentdb']['connectionId']"
+              }
+            },
+            "method": "get",
+            "path": "/dbs/wildwatch/colls/observations/docs/@{encodeURIComponent(triggerOutputs()?['queries']?['id'])}",
+            "headers": {
+              "x-ms-documentdb-raw-partitionkey": "@{concat('\"', triggerOutputs()?['queries']?['speciesTag'], '\"')}"
+            }
+          },
+          "runAfter": {}
+        },
+        "Response": {
+          "type": "Response",
+          "kind": "Http",
+          "inputs": {
+            "statusCode": 200,
+            "headers": {
+              "Content-Type": "application/json"
+            },
+            "body": "@body('Get_document')"
+          },
+          "runAfter": {
+            "Get_document": [
+              "Succeeded"
+            ]
+          }
+        }
+      },
+      "outputs": {}
+    },
+    "$fxv#3": {
+      "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+      "contentVersion": "1.0.0.0",
+      "parameters": {
+        "$connections": {
+          "defaultValue": {},
+          "type": "Object"
+        }
+      },
+      "triggers": {
+        "Request": {
+          "type": "Request",
+          "kind": "Http",
+          "inputs": {
+            "schema": {}
+          }
+        }
+      },
+      "actions": {
+        "Replace_document": {
+          "type": "ApiConnection",
+          "inputs": {
+            "host": {
+              "connection": {
+                "name": "@parameters('$connections')['documentdb']['connectionId']"
+              }
+            },
+            "method": "put",
+            "path": "/dbs/wildwatch/colls/observations/docs/@{encodeURIComponent(triggerOutputs()?['queries']?['id'])}",
+            "headers": {
+              "x-ms-documentdb-raw-partitionkey": "@{concat('\"', triggerOutputs()?['queries']?['speciesTag'], '\"')}"
+            },
+            "body": "@triggerBody()"
+          },
+          "runAfter": {}
+        },
+        "Response": {
+          "type": "Response",
+          "kind": "Http",
+          "inputs": {
+            "statusCode": 200,
+            "headers": {
+              "Content-Type": "application/json"
+            },
+            "body": "@body('Replace_document')"
+          },
+          "runAfter": {
+            "Replace_document": [
+              "Succeeded"
+            ]
+          }
+        }
+      },
+      "outputs": {}
+    },
+    "$fxv#4": {
+      "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+      "contentVersion": "1.0.0.0",
+      "parameters": {
+        "$connections": {
+          "defaultValue": {},
+          "type": "Object"
+        }
+      },
+      "triggers": {
+        "Request": {
+          "type": "Request",
+          "kind": "Http",
+          "inputs": {
+            "schema": {}
+          }
+        }
+      },
+      "actions": {
+        "Get_document": {
+          "type": "ApiConnection",
+          "inputs": {
+            "host": {
+              "connection": {
+                "name": "@parameters('$connections')['documentdb']['connectionId']"
+              }
+            },
+            "method": "get",
+            "path": "/dbs/wildwatch/colls/observations/docs/@{encodeURIComponent(triggerOutputs()?['queries']?['id'])}",
+            "headers": {
+              "x-ms-documentdb-raw-partitionkey": "@{concat('\"', triggerOutputs()?['queries']?['speciesTag'], '\"')}"
+            }
+          },
+          "runAfter": {}
+        },
+        "Compose_media_blob_id": {
+          "type": "Compose",
+          "inputs": "@{coalesce(body('Get_document')?['mediaAssets']?[0]?['blobId'], concat('/observation-media/', body('Get_document')?['mediaAssets']?[0]?['blobName']))}",
+          "runAfter": {
+            "Get_document": [
+              "Succeeded"
+            ]
+          }
+        },
+        "Compose_thumbnail_blob_id": {
+          "type": "Compose",
+          "inputs": "@{concat('/thumbnails/', body('Get_document')?['id'], '.jpg')}",
+          "runAfter": {
+            "Get_document": [
+              "Succeeded"
+            ]
+          }
+        },
+        "Delete_media_blob": {
+          "type": "ApiConnection",
+          "inputs": {
+            "host": {
+              "connection": {
+                "name": "@parameters('$connections')['azureblob']['connectionId']"
+              }
+            },
+            "method": "delete",
+            "path": "/datasets/default/files/@{encodeURIComponent(encodeURIComponent(outputs('Compose_media_blob_id')))}"
+          },
+          "runAfter": {
+            "Compose_media_blob_id": [
+              "Succeeded"
+            ]
+          }
+        },
+        "Delete_thumbnail_blob": {
+          "type": "ApiConnection",
+          "inputs": {
+            "host": {
+              "connection": {
+                "name": "@parameters('$connections')['azureblob']['connectionId']"
+              }
+            },
+            "method": "delete",
+            "path": "/datasets/default/files/@{encodeURIComponent(encodeURIComponent(outputs('Compose_thumbnail_blob_id')))}"
+          },
+          "runAfter": {
+            "Compose_thumbnail_blob_id": [
+              "Succeeded"
+            ]
+          }
+        },
+        "Delete_document": {
+          "type": "ApiConnection",
+          "inputs": {
+            "host": {
+              "connection": {
+                "name": "@parameters('$connections')['documentdb']['connectionId']"
+              }
+            },
+            "method": "delete",
+            "path": "/dbs/wildwatch/colls/observations/docs/@{encodeURIComponent(triggerOutputs()?['queries']?['id'])}",
+            "headers": {
+              "x-ms-documentdb-raw-partitionkey": "@{concat('\"', triggerOutputs()?['queries']?['speciesTag'], '\"')}"
+            }
+          },
+          "runAfter": {
+            "Delete_media_blob": [
+              "Succeeded",
+              "Failed",
+              "Skipped",
+              "TimedOut"
+            ],
+            "Delete_thumbnail_blob": [
+              "Succeeded",
+              "Failed",
+              "Skipped",
+              "TimedOut"
+            ]
+          }
+        },
+        "Response": {
+          "type": "Response",
+          "kind": "Http",
+          "inputs": {
+            "statusCode": 200,
+            "headers": {
+              "Content-Type": "application/json"
+            },
+            "body": {
+              "deleted": true,
+              "id": "@{triggerOutputs()?['queries']?['id']}"
+            }
+          },
+          "runAfter": {
+            "Delete_document": [
+              "Succeeded",
+              "Failed",
+              "Skipped",
+              "TimedOut"
+            ]
+          }
+        }
+      },
+      "outputs": {}
+    },
+    "storageName": "[toLower(format('wildwatch{0}', parameters('suffix')))]",
+    "cosmosName": "[toLower(format('wildwatch-cosmos-{0}', parameters('suffix')))]",
+    "functionName": "[toLower(format('wildwatch-fn-{0}', parameters('suffix')))]",
+    "translatorName": "[toLower(format('wildwatch-translator-{0}', parameters('suffix')))]",
+    "functionPlanName": "[format('{0}-plan', variables('functionName'))]",
+    "functionIdentityName": "[format('{0}-id', variables('functionName'))]",
+    "databaseName": "wildwatch",
+    "containerName": "observations",
+    "mediaContainerName": "observation-media",
+    "thumbnailContainerName": "thumbnails",
+    "deploymentContainerName": "function-releases",
+    "workerRuntimeVersion": "3.11",
+    "storageBlobDataOwnerRoleId": "b7e6dc6d-f1e8-4753-8033-0f276bb0955b",
+    "storageBlobDataContributorRoleId": "ba92f5b4-2d11-453d-a403-e96b0029c9fe",
+    "storageQueueDataContributorRoleId": "974c5e8b-45b9-4653-ba55-5f855dd0fb88",
+    "storageTableDataContributorRoleId": "0a9a7e1f-b9d0-4cc4-a60d-0319b160aaa3",
+    "logicCreateName": "wildwatch-create",
+    "logicListName": "wildwatch-list",
+    "logicGetName": "wildwatch-get",
+    "logicUpdateName": "wildwatch-update",
+    "logicDeleteName": "wildwatch-delete",
+    "connectionValues": {
+      "azureblob": {
+        "id": "[subscriptionResourceId('Microsoft.Web/locations/managedApis', parameters('location'), 'azureblob')]",
+        "connectionId": "[resourceId('Microsoft.Web/connections', 'wildwatch-blob')]",
+        "connectionName": "wildwatch-blob"
+      },
+      "documentdb": {
+        "id": "[subscriptionResourceId('Microsoft.Web/locations/managedApis', parameters('location'), 'documentdb')]",
+        "connectionId": "[resourceId('Microsoft.Web/connections', 'wildwatch-cosmos')]",
+        "connectionName": "wildwatch-cosmos"
+      }
+    }
+  },
+  "resources": [
+    {
+      "type": "Microsoft.Storage/storageAccounts",
+      "apiVersion": "2023-05-01",
+      "name": "[variables('storageName')]",
+      "location": "[parameters('location')]",
+      "sku": {
+        "name": "Standard_LRS"
+      },
+      "kind": "StorageV2",
+      "properties": {
+        "allowBlobPublicAccess": true,
+        "minimumTlsVersion": "TLS1_2",
+        "supportsHttpsTrafficOnly": true,
+        "accessTier": "Hot"
+      }
+    },
+    {
+      "type": "Microsoft.Storage/storageAccounts/blobServices",
+      "apiVersion": "2023-05-01",
+      "name": "[format('{0}/{1}', variables('storageName'), 'default')]",
+      "dependsOn": [
+        "[resourceId('Microsoft.Storage/storageAccounts', variables('storageName'))]"
+      ]
+    },
+    {
+      "type": "Microsoft.Storage/storageAccounts/blobServices/containers",
+      "apiVersion": "2023-05-01",
+      "name": "[format('{0}/{1}/{2}', variables('storageName'), 'default', variables('mediaContainerName'))]",
+      "properties": {
+        "publicAccess": "Blob"
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.Storage/storageAccounts/blobServices', variables('storageName'), 'default')]"
+      ]
+    },
+    {
+      "type": "Microsoft.Storage/storageAccounts/blobServices/containers",
+      "apiVersion": "2023-05-01",
+      "name": "[format('{0}/{1}/{2}', variables('storageName'), 'default', variables('thumbnailContainerName'))]",
+      "properties": {
+        "publicAccess": "Blob"
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.Storage/storageAccounts/blobServices', variables('storageName'), 'default')]"
+      ]
+    },
+    {
+      "type": "Microsoft.Storage/storageAccounts/blobServices/containers",
+      "apiVersion": "2023-05-01",
+      "name": "[format('{0}/{1}/{2}', variables('storageName'), 'default', variables('deploymentContainerName'))]",
+      "properties": {
+        "publicAccess": "None"
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.Storage/storageAccounts/blobServices', variables('storageName'), 'default')]"
+      ]
+    },
+    {
+      "type": "Microsoft.DocumentDB/databaseAccounts",
+      "apiVersion": "2023-11-15",
+      "name": "[variables('cosmosName')]",
+      "location": "[parameters('location')]",
+      "kind": "GlobalDocumentDB",
+      "properties": {
+        "databaseAccountOfferType": "Standard",
+        "locations": [
+          {
+            "locationName": "[parameters('location')]",
+            "failoverPriority": 0
+          }
+        ],
+        "consistencyPolicy": {
+          "defaultConsistencyLevel": "Session"
+        },
+        "capabilities": [
+          {
+            "name": "EnableServerless"
+          }
+        ],
+        "enableFreeTier": false
+      }
+    },
+    {
+      "type": "Microsoft.DocumentDB/databaseAccounts/sqlDatabases",
+      "apiVersion": "2023-11-15",
+      "name": "[format('{0}/{1}', variables('cosmosName'), variables('databaseName'))]",
+      "properties": {
+        "resource": {
+          "id": "[variables('databaseName')]"
+        }
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.DocumentDB/databaseAccounts', variables('cosmosName'))]"
+      ]
+    },
+    {
+      "type": "Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers",
+      "apiVersion": "2023-11-15",
+      "name": "[format('{0}/{1}/{2}', variables('cosmosName'), variables('databaseName'), variables('containerName'))]",
+      "properties": {
+        "resource": {
+          "id": "[variables('containerName')]",
+          "partitionKey": {
+            "paths": [
+              "/speciesTag"
+            ],
+            "kind": "Hash",
+            "version": 2
+          }
+        }
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.DocumentDB/databaseAccounts/sqlDatabases', variables('cosmosName'), variables('databaseName'))]"
+      ]
+    },
+    {
+      "type": "Microsoft.CognitiveServices/accounts",
+      "apiVersion": "2023-05-01",
+      "name": "[variables('translatorName')]",
+      "location": "[parameters('location')]",
+      "kind": "TextTranslation",
+      "sku": {
+        "name": "F0"
+      },
+      "properties": {
+        "publicNetworkAccess": "Enabled"
+      }
+    },
+    {
+      "type": "Microsoft.ManagedIdentity/userAssignedIdentities",
+      "apiVersion": "2023-01-31",
+      "name": "[variables('functionIdentityName')]",
+      "location": "[parameters('location')]"
+    },
+    {
+      "type": "Microsoft.Authorization/roleAssignments",
+      "apiVersion": "2022-04-01",
+      "scope": "[resourceId('Microsoft.Storage/storageAccounts', variables('storageName'))]",
+      "name": "[guid(resourceId('Microsoft.Storage/storageAccounts', variables('storageName')), resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', variables('functionIdentityName')), variables('storageBlobDataOwnerRoleId'))]",
+      "properties": {
+        "roleDefinitionId": "[subscriptionResourceId('Microsoft.Authorization/roleDefinitions', variables('storageBlobDataOwnerRoleId'))]",
+        "principalId": "[reference(resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', variables('functionIdentityName')), '2023-01-31').principalId]",
+        "principalType": "ServicePrincipal"
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', variables('functionIdentityName'))]",
+        "[resourceId('Microsoft.Storage/storageAccounts', variables('storageName'))]"
+      ]
+    },
+    {
+      "type": "Microsoft.Authorization/roleAssignments",
+      "apiVersion": "2022-04-01",
+      "scope": "[resourceId('Microsoft.Storage/storageAccounts', variables('storageName'))]",
+      "name": "[guid(resourceId('Microsoft.Storage/storageAccounts', variables('storageName')), resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', variables('functionIdentityName')), variables('storageBlobDataContributorRoleId'))]",
+      "properties": {
+        "roleDefinitionId": "[subscriptionResourceId('Microsoft.Authorization/roleDefinitions', variables('storageBlobDataContributorRoleId'))]",
+        "principalId": "[reference(resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', variables('functionIdentityName')), '2023-01-31').principalId]",
+        "principalType": "ServicePrincipal"
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', variables('functionIdentityName'))]",
+        "[resourceId('Microsoft.Storage/storageAccounts', variables('storageName'))]"
+      ]
+    },
+    {
+      "type": "Microsoft.Authorization/roleAssignments",
+      "apiVersion": "2022-04-01",
+      "scope": "[resourceId('Microsoft.Storage/storageAccounts', variables('storageName'))]",
+      "name": "[guid(resourceId('Microsoft.Storage/storageAccounts', variables('storageName')), resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', variables('functionIdentityName')), variables('storageQueueDataContributorRoleId'))]",
+      "properties": {
+        "roleDefinitionId": "[subscriptionResourceId('Microsoft.Authorization/roleDefinitions', variables('storageQueueDataContributorRoleId'))]",
+        "principalId": "[reference(resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', variables('functionIdentityName')), '2023-01-31').principalId]",
+        "principalType": "ServicePrincipal"
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', variables('functionIdentityName'))]",
+        "[resourceId('Microsoft.Storage/storageAccounts', variables('storageName'))]"
+      ]
+    },
+    {
+      "type": "Microsoft.Authorization/roleAssignments",
+      "apiVersion": "2022-04-01",
+      "scope": "[resourceId('Microsoft.Storage/storageAccounts', variables('storageName'))]",
+      "name": "[guid(resourceId('Microsoft.Storage/storageAccounts', variables('storageName')), resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', variables('functionIdentityName')), variables('storageTableDataContributorRoleId'))]",
+      "properties": {
+        "roleDefinitionId": "[subscriptionResourceId('Microsoft.Authorization/roleDefinitions', variables('storageTableDataContributorRoleId'))]",
+        "principalId": "[reference(resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', variables('functionIdentityName')), '2023-01-31').principalId]",
+        "principalType": "ServicePrincipal"
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', variables('functionIdentityName'))]",
+        "[resourceId('Microsoft.Storage/storageAccounts', variables('storageName'))]"
+      ]
+    },
+    {
+      "type": "Microsoft.Web/serverfarms",
+      "apiVersion": "2024-04-01",
+      "name": "[variables('functionPlanName')]",
+      "location": "[parameters('functionLocation')]",
+      "sku": {
+        "name": "FC1",
+        "tier": "FlexConsumption"
+      },
+      "kind": "functionapp",
+      "properties": {
+        "reserved": true
+      }
+    },
+    {
+      "type": "Microsoft.Web/sites",
+      "apiVersion": "2024-04-01",
+      "name": "[variables('functionName')]",
+      "location": "[parameters('functionLocation')]",
+      "kind": "functionapp,linux",
+      "identity": {
+        "type": "UserAssigned",
+        "userAssignedIdentities": {
+          "[format('{0}', resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', variables('functionIdentityName')))]": {}
+        }
+      },
+      "properties": {
+        "serverFarmId": "[resourceId('Microsoft.Web/serverfarms', variables('functionPlanName'))]",
+        "httpsOnly": true,
+        "siteConfig": {
+          "minTlsVersion": "1.2",
+          "cors": {
+            "allowedOrigins": [
+              "*"
+            ],
+            "supportCredentials": false
+          }
+        },
+        "functionAppConfig": {
+          "deployment": {
+            "storage": {
+              "type": "blobContainer",
+              "value": "[format('{0}{1}', reference(resourceId('Microsoft.Storage/storageAccounts', variables('storageName')), '2023-05-01').primaryEndpoints.blob, variables('deploymentContainerName'))]",
+              "authentication": {
+                "type": "UserAssignedIdentity",
+                "userAssignedIdentityResourceId": "[resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', variables('functionIdentityName'))]"
+              }
+            }
+          },
+          "scaleAndConcurrency": {
+            "maximumInstanceCount": 40,
+            "instanceMemoryMB": 2048
+          },
+          "runtime": {
+            "name": "python",
+            "version": "[variables('workerRuntimeVersion')]"
+          }
+        }
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.Storage/storageAccounts/blobServices/containers', variables('storageName'), 'default', variables('deploymentContainerName'))]",
+        "[resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', variables('functionIdentityName'))]",
+        "[resourceId('Microsoft.Web/serverfarms', variables('functionPlanName'))]",
+        "[extensionResourceId(resourceId('Microsoft.Storage/storageAccounts', variables('storageName')), 'Microsoft.Authorization/roleAssignments', guid(resourceId('Microsoft.Storage/storageAccounts', variables('storageName')), resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', variables('functionIdentityName')), variables('storageBlobDataContributorRoleId')))]",
+        "[extensionResourceId(resourceId('Microsoft.Storage/storageAccounts', variables('storageName')), 'Microsoft.Authorization/roleAssignments', guid(resourceId('Microsoft.Storage/storageAccounts', variables('storageName')), resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', variables('functionIdentityName')), variables('storageBlobDataOwnerRoleId')))]",
+        "[extensionResourceId(resourceId('Microsoft.Storage/storageAccounts', variables('storageName')), 'Microsoft.Authorization/roleAssignments', guid(resourceId('Microsoft.Storage/storageAccounts', variables('storageName')), resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', variables('functionIdentityName')), variables('storageQueueDataContributorRoleId')))]",
+        "[extensionResourceId(resourceId('Microsoft.Storage/storageAccounts', variables('storageName')), 'Microsoft.Authorization/roleAssignments', guid(resourceId('Microsoft.Storage/storageAccounts', variables('storageName')), resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', variables('functionIdentityName')), variables('storageTableDataContributorRoleId')))]",
+        "[resourceId('Microsoft.Storage/storageAccounts', variables('storageName'))]"
+      ]
+    },
+    {
+      "type": "Microsoft.Web/sites/config",
+      "apiVersion": "2024-04-01",
+      "name": "[format('{0}/{1}', variables('functionName'), 'appsettings')]",
+      "properties": {
+        "AzureWebJobsStorage__accountName": "[variables('storageName')]",
+        "AzureWebJobsStorage__credential": "managedidentity",
+        "AzureWebJobsStorage__clientId": "[reference(resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', variables('functionIdentityName')), '2023-01-31').clientId]",
+        "MEDIA_STORAGE_CONNECTION": "[format('DefaultEndpointsProtocol=https;AccountName={0};AccountKey={1};EndpointSuffix={2}', variables('storageName'), listKeys(resourceId('Microsoft.Storage/storageAccounts', variables('storageName')), '2023-05-01').keys[0].value, environment().suffixes.storage)]",
+        "MEDIA_CONTAINER": "[variables('mediaContainerName')]",
+        "THUMBNAIL_CONTAINER": "[variables('thumbnailContainerName')]",
+        "TRANSLATOR_KEY": "[listKeys(resourceId('Microsoft.CognitiveServices/accounts', variables('translatorName')), '2023-05-01').key1]",
+        "TRANSLATOR_REGION": "[parameters('location')]",
+        "TRANSLATOR_ENDPOINT": "https://api.cognitive.microsofttranslator.com"
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.Web/sites', variables('functionName'))]",
+        "[resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', variables('functionIdentityName'))]",
+        "[resourceId('Microsoft.Storage/storageAccounts', variables('storageName'))]",
+        "[resourceId('Microsoft.CognitiveServices/accounts', variables('translatorName'))]"
+      ]
+    },
+    {
+      "type": "Microsoft.Web/connections",
+      "apiVersion": "2016-06-01",
+      "name": "wildwatch-blob",
+      "location": "[parameters('location')]",
+      "properties": {
+        "api": {
+          "id": "[subscriptionResourceId('Microsoft.Web/locations/managedApis', parameters('location'), 'azureblob')]"
+        },
+        "displayName": "WildWatch Blob Storage",
+        "parameterValues": {
+          "accountName": "[variables('storageName')]",
+          "accessKey": "[listKeys(resourceId('Microsoft.Storage/storageAccounts', variables('storageName')), '2023-05-01').keys[0].value]"
+        }
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.Storage/storageAccounts', variables('storageName'))]"
+      ]
+    },
+    {
+      "type": "Microsoft.Web/connections",
+      "apiVersion": "2016-06-01",
+      "name": "wildwatch-cosmos",
+      "location": "[parameters('location')]",
+      "properties": {
+        "api": {
+          "id": "[subscriptionResourceId('Microsoft.Web/locations/managedApis', parameters('location'), 'documentdb')]"
+        },
+        "displayName": "WildWatch Cosmos DB",
+        "parameterValues": {
+          "databaseAccount": "[variables('cosmosName')]",
+          "accessKey": "[listKeys(resourceId('Microsoft.DocumentDB/databaseAccounts', variables('cosmosName')), '2023-11-15').primaryMasterKey]"
+        }
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.DocumentDB/databaseAccounts', variables('cosmosName'))]"
+      ]
+    },
+    {
+      "type": "Microsoft.Logic/workflows",
+      "apiVersion": "2019-05-01",
+      "name": "[variables('logicCreateName')]",
+      "location": "[parameters('location')]",
+      "properties": {
+        "state": "Enabled",
+        "definition": "[variables('$fxv#0')]",
+        "parameters": {
+          "$connections": {
+            "value": "[variables('connectionValues')]"
+          },
+          "storageBaseUrl": {
+            "value": "[format('https://{0}.blob.{1}', variables('storageName'), environment().suffixes.storage)]"
+          },
+          "functionBaseUrl": {
+            "value": "[format('https://{0}.azurewebsites.net/api', variables('functionName'))]"
+          }
+        }
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.Web/connections', 'wildwatch-blob')]",
+        "[resourceId('Microsoft.Web/connections', 'wildwatch-cosmos')]",
+        "[resourceId('Microsoft.Web/sites', variables('functionName'))]"
+      ]
+    },
+    {
+      "type": "Microsoft.Logic/workflows",
+      "apiVersion": "2019-05-01",
+      "name": "[variables('logicListName')]",
+      "location": "[parameters('location')]",
+      "properties": {
+        "state": "Enabled",
+        "definition": "[variables('$fxv#1')]",
+        "parameters": {
+          "$connections": {
+            "value": "[variables('connectionValues')]"
+          }
+        }
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.Web/connections', 'wildwatch-blob')]",
+        "[resourceId('Microsoft.Web/connections', 'wildwatch-cosmos')]"
+      ]
+    },
+    {
+      "type": "Microsoft.Logic/workflows",
+      "apiVersion": "2019-05-01",
+      "name": "[variables('logicGetName')]",
+      "location": "[parameters('location')]",
+      "properties": {
+        "state": "Enabled",
+        "definition": "[variables('$fxv#2')]",
+        "parameters": {
+          "$connections": {
+            "value": "[variables('connectionValues')]"
+          }
+        }
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.Web/connections', 'wildwatch-blob')]",
+        "[resourceId('Microsoft.Web/connections', 'wildwatch-cosmos')]"
+      ]
+    },
+    {
+      "type": "Microsoft.Logic/workflows",
+      "apiVersion": "2019-05-01",
+      "name": "[variables('logicUpdateName')]",
+      "location": "[parameters('location')]",
+      "properties": {
+        "state": "Enabled",
+        "definition": "[variables('$fxv#3')]",
+        "parameters": {
+          "$connections": {
+            "value": "[variables('connectionValues')]"
+          }
+        }
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.Web/connections', 'wildwatch-blob')]",
+        "[resourceId('Microsoft.Web/connections', 'wildwatch-cosmos')]"
+      ]
+    },
+    {
+      "type": "Microsoft.Logic/workflows",
+      "apiVersion": "2019-05-01",
+      "name": "[variables('logicDeleteName')]",
+      "location": "[parameters('location')]",
+      "properties": {
+        "state": "Enabled",
+        "definition": "[variables('$fxv#4')]",
+        "parameters": {
+          "$connections": {
+            "value": "[variables('connectionValues')]"
+          }
+        }
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.Web/connections', 'wildwatch-blob')]",
+        "[resourceId('Microsoft.Web/connections', 'wildwatch-cosmos')]"
+      ]
+    }
+  ],
+  "outputs": {
+    "resourceGroupName": {
+      "type": "string",
+      "value": "[resourceGroup().name]"
+    },
+    "location": {
+      "type": "string",
+      "value": "[parameters('location')]"
+    },
+    "subscriptionId": {
+      "type": "string",
+      "value": "[subscription().subscriptionId]"
+    },
+    "storageAccountName": {
+      "type": "string",
+      "value": "[variables('storageName')]"
+    },
+    "storageBlobEndpoint": {
+      "type": "string",
+      "value": "[reference(resourceId('Microsoft.Storage/storageAccounts', variables('storageName')), '2023-05-01').primaryEndpoints.blob]"
+    },
+    "cosmosAccountName": {
+      "type": "string",
+      "value": "[variables('cosmosName')]"
+    },
+    "cosmosEndpoint": {
+      "type": "string",
+      "value": "[reference(resourceId('Microsoft.DocumentDB/databaseAccounts', variables('cosmosName')), '2023-11-15').documentEndpoint]"
+    },
+    "cosmosDatabaseName": {
+      "type": "string",
+      "value": "[variables('databaseName')]"
+    },
+    "cosmosContainerName": {
+      "type": "string",
+      "value": "[variables('containerName')]"
+    },
+    "functionAppName": {
+      "type": "string",
+      "value": "[variables('functionName')]"
+    },
+    "functionAppHost": {
+      "type": "string",
+      "value": "[format('https://{0}', reference(resourceId('Microsoft.Web/sites', variables('functionName')), '2024-04-01').defaultHostName)]"
+    },
+    "frontendHosting": {
+      "type": "string",
+      "value": "Azure Storage static website ($web)"
+    },
+    "translatorName": {
+      "type": "string",
+      "value": "[variables('translatorName')]"
+    },
+    "logicAppNames": {
+      "type": "array",
+      "value": [
+        "[variables('logicCreateName')]",
+        "[variables('logicListName')]",
+        "[variables('logicGetName')]",
+        "[variables('logicUpdateName')]",
+        "[variables('logicDeleteName')]"
+      ]
+    }
+  }
+}

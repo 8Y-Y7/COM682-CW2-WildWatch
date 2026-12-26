@@ -1,0 +1,91 @@
+name: WildWatch CI/CD
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build front end and package Functions
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install front-end dependencies
+        working-directory: frontend
+        run: npm ci
+
+      - name: Build the Vite front end
+        working-directory: frontend
+        run: npm run build
+
+      - name: Package the Python Functions
+        run: |
+          cd functions
+          zip -r ../functions.zip . -x '**/__pycache__/*' '*.pyc'
+
+      - name: Upload the front-end artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend-dist
+          path: frontend/dist
+
+      - name: Upload the Functions artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: functions-package
+          path: functions.zip
+
+  deploy:
+    name: Deploy to Azure
+    needs: build
+    if: ${{ vars.DEPLOY_ENABLED == 'true' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+
+      - name: Download the front-end artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: frontend-dist
+          path: frontend/dist
+
+      - name: Download the Functions artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: functions-package
+          path: .
+
+      - name: Upload the front end to the Azure Storage static website
+        run: |
+          az storage blob upload-batch \
+            --account-name "$STORAGE_ACCOUNT" \
+            --account-key "$STORAGE_KEY" \
+            --destination '$web' \
+            --source frontend/dist \
+            --overwrite
+        env:
+          STORAGE_ACCOUNT: wildwatchb01089343
+          STORAGE_KEY: ${{ secrets.AZURE_STORAGE_KEY }}
+
+      - name: Deploy the Python Functions to Azure
+        uses: Azure/functions-action@v1
+        with:
+          app-name: wildwatch-fn-b01089343
+          package: functions.zip
+          publish-profile: ${{ secrets.AZURE_FUNCTIONAPP_PUBLISH_PROFILE }}
+          scm-do-build-during-deployment: true
+          enable-oryx-build: true
