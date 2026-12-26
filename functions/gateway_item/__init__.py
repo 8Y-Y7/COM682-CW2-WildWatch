@@ -14,7 +14,7 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
     if method == "OPTIONS":
         return func.HttpResponse(status_code=204)
 
-    observation_id = req.route_params.get("id")
+    observation_id = req.url.split("?")[0].rstrip("/").split("/")[-1]
     if not observation_id:
         return json_response({"error": "An observation id is required."}, 400)
 

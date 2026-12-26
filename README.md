@@ -221,8 +221,9 @@ The pipeline uses the same resource group, Function App and storage account name
 - `POST /api/observations` creates a document and Blob media; the create Logic App calls the thumbnail function and the resulting thumbnail URL returns HTTP 200.
 - `GET /api/observations/{id}?speciesTag=...` reads the individual document through the GET Logic App.
 - The front end renders the gallery, search, sort, detail view and the developer/architecture modal.
-- `POST /api/translate` calls Azure AI Translator and returns the translated note.
-- The front-end create/edit/delete forms are exercised in the walkthrough video.
+- `POST /api/translate` calls Azure AI Translator and returns the translated note (e.g. "Fox at the woodland edge" → "Renard au bord de la forêt").
+- The front-end create/detail+translate/edit/delete flow was exercised end-to-end in a Playwright test: 8 cards → create (9) → detail and French translation → edit → delete (8). The same flow is shown in the walkthrough video.
+- `PUT /api/observations/{id}` and `DELETE /api/observations/{id}` were exercised through the front end; the delete removed the document and the list returned to eight records.
 
 ## Limitations
 
