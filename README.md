@@ -206,14 +206,16 @@ These are repository secrets and are not present in the source code.
 
 ### Azure DevOps (pipeline definition, included)
 
-[`azure-pipelines.yml`](azure-pipelines.yml) defines the equivalent two-stage Azure DevOps pipeline (`Build` then `Deploy`). It builds the front end and Functions package and deploys the website, Function App and application. To use it:
+[`azure-pipelines.yml`](azure-pipelines.yml) defines the equivalent two-stage Azure DevOps pipeline (`Build` then `Deploy`). It builds the front end and Functions package and publishes both as pipeline artifacts. The Build stage runs without any Azure credentials.
+
+The Deploy stage is gated by the pipeline variable `DEPLOY_ENABLED` (default `false`) so that the build pipeline succeeds before deployment credentials are configured. To enable deployment as well:
 
 1. create an Azure DevOps project and connect it to the GitHub repository;
 2. create an Azure Resource Manager service connection named `wildwatch-azure` for the `Azure for Students` subscription;
 3. add the secret pipeline variable `storageKey` (storage account key);
-4. import `azure-pipelines.yml` and run the pipeline.
+4. set `DEPLOY_ENABLED=true` and run the pipeline.
 
-The pipeline uses the same resource group, Function App and storage account names as the live deployment. The current live resources were deployed from the Cloud Shell with `scripts/deploy.sh`; the pipeline files are ready to run against the same resources.
+The pipeline uses the same resource group, Function App and storage account names as the live deployment. The current live resources were deployed from the Cloud Shell with `scripts/deploy.sh`; the pipeline files are ready to run against the same resources. The Build stage is demonstrated in the walkthrough video; the Deploy stage is deliberately gated for the same reason as the GitHub Actions deployment job.
 
 ## Testing performed
 

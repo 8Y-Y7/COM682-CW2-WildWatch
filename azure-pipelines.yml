@@ -8,6 +8,9 @@ variables:
   resourceGroup: 'wildwatch-cw2-rg'
   storageAccount: 'wildwatchb01089343'
   functionApp: 'wildwatch-fn-b01089343'
+  # The Build stage always runs. Set DEPLOY_ENABLED to true, and configure the
+  # wildwatch-azure service connection and storageKey secret, to enable Deploy.
+  DEPLOY_ENABLED: 'false'
 
 stages:
   - stage: Build
@@ -51,7 +54,7 @@ stages:
   - stage: Deploy
     displayName: Deploy to Azure
     dependsOn: Build
-    condition: succeeded()
+    condition: and(succeeded(), eq(variables['DEPLOY_ENABLED'], 'true'))
     jobs:
       - job: Deploy
         displayName: Deploy the static site and Function App
